@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Integration Calculator</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen flex flex-col items-center justify-center p-4 antialiased">
+
+    <div class="w-full max-w-4xl bg-white rounded-xl shadow-xl overflow-hidden flex flex-col md:flex-row border border-gray-100">
+        
+        <div class="w-full md:w-1/3 bg-gray-900 text-white p-6 flex flex-col justify-between">
+            <div>
+                <div class="mb-6">
+                    <h1 class="text-xl font-bold tracking-tight text-indigo-400">Integral Calculator</h1>
+                    <p class="text-xs text-gray-400 mt-1">Visualize definite integration instantly.</p>
+                </div>
+
+                <div class="mb-4">
+                    <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Function f(x)</label>
+                    <div class="relative">
+                        <span class="absolute left-3 top-2.5 text-gray-500 font-serif italic text-lg">f(x) =</span>
+                        <input id="fx-input" type="text" value="x^2 - 2x" 
+                            class="w-full bg-gray-800 border border-gray-700 rounded-lg py-2 pl-14 pr-3 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono">
+                    </div>
+                    <p id="error-msg" class="text-xs text-red-400 mt-1 hidden">Invalid mathematical expression.</p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 mb-6">
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Lower Bound (a)</label>
+                        <input id="bound-a" type="number" value="0" step="any"
+                            class="w-full bg-gray-800 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Upper Bound (b)</label>
+                        <input id="bound-b" type="number" value="3" step="any"
+                            class="w-full bg-gray-800 border border-gray-700 rounded-lg p-2 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono">
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-6 bg-gray-800 p-4 rounded-lg border border-gray-700 text-center">
+                <div class="text-xs font-semibold text-indigo-400 uppercase tracking-wider mb-1">Definite Integral</div>
+                <div class="font-serif italic text-sm text-gray-300 flex items-center justify-center gap-1 mb-2">
+                    <span class="text-2xl font-normal text-white">∫</span>
+                    <sub id="display-a" class="transform -translate-x-1 translate-y-2 text-xs">0</sub>
+                    <sup id="display-b" class="transform -translate-x-2 -translate-y-2 text-xs">3</sup>
+                    <span class="ml-1 text-base">f(x) dx =</span>
+                </div>
+                <div id="result-value" class="text-3xl font-bold tracking-tight font-mono text-emerald-400">0.00</div>
+            </div>
+        </div>
+
+        <div class="w-full md:w-2/3 p-6 flex flex-col justify-center bg-gray-50 min-h-[400px]">
+            <canvas id="integralChart"></canvas>
+        </div>
+
+    </div>
+
+    <script>
+        // DOM Elements
+        const fxInput = document.getElementById('fx-input');
+        const boundAInput = document.getElementById('bound-a');
+        const boundBInput = document.getElementById('bound-b');
+        const displayA = document.getElementById('display-a');
+        const displayB = document.getElementById('display-b');
+        const resultValue = document.getElementById('result-value');
+        const errorMsg = document.getElementById('error-msg');
+        const ctx = document.getElementById('integralChart').getContext('2d');
+
+        let myChart = null;
+
+        // Numerical Integration using Simpson's Rule (1/3 rule)
+        function simpsonsRule(f, a, b, n = 200) {
+            if (n % 2 !== 0) n++; // Ensure n is even
+            const h = (b - a) / n;
+            let sum = f(a) + f(b);
+
+            for (let i = 1; i < n; i++) {
+                const x = a + i * h;
+                sum += (i % 2 === 0 ? 2 : 4) * f(x);
+            }
+            return (h / 3) * sum;
+        }
+
+        // Main Calculation and Plotting routine
+        function updateCalculator() {
+            const exprStr = fxInput.value;
+            const a = parseFloat(boundAInput.value);
+            const b = parseFloat(boundBInput.value);
+
+            // Synchronize LaTeX/Math display labels
+            displayA.textContent = isNaN(a) ? 'a' : a;
+            displayB.textContent = isNaN(b) ? 'b' : b;
+
+            if (isNaN(a) || isNaN(b)) {
+                resultValue.textContent = '---';
+                return;
+            }
+
+            try {
+                // Compile the math expression safely using Math.js
+                const compiledExpr = math.compile(exprStr);
+                const f = (xVal) => compiledExpr.evaluate({ x: xVal });
+                
+                // Test evaluate to check if expression syntax is valid
+                f(a); 
+                errorMsg.classList.add('hidden');
+
+                // 1. Calculate Definite Integral Value
+                const areaResult = simpsonsRule(f, a, b);
+                // Clean up floating point representation anomalies
+                resultValue.textContent = Number(areaResult.toFixed(5)).toString();
+
+                // 2. Generate Chart Data
+                // Establish viewing padding relative to integration limits
+                const buffer = Math.max(Math.abs(b - a) * 0.4, 2);
+                const minX = Math.min(a, b) - buffer;
+                const maxX = Math.max(a, b) + buffer;
+                const step = (maxX - minX) / 150;
+
+                const mainCurveData = [];
+                const shadedAreaData = [];
+
+                for (let x = minX; x <= maxX + step / 2; x += step) {
+                    let y = 0;
+                    try { y = f(x); } catch(e) { y = null; }
+
+                    if (typeof y === 'number' && !isNaN(y) && isFinite(y)) {
+                        mainCurveData.push({ x: x, y: y });
+                        
+                        // Populate bounded slice configuration
+                        if (x >= Math.min(a, b) && x <= Math.max(a, b)) {
+                            shadedAreaData.push({ x: x, y: y });
+                        }
+                    }
+                }
+
+                // Destroy previous instance to avoid visual trace overlap artifacts
+                if (myChart) {
+                    myChart.destroy();
+                }
+
+                // 3. Render Chart
+                myChart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        datasets: [
+                            {
+                                label: 'f(x)',
+                                data: mainCurveData,
+                                borderColor: '#4f46e5', // indigo-600
+                                borderWidth: 3,
+                                pointRadius: 0,
+                                fill: false,
+                                order: 1
+                            },
+                            {
+                                label: 'Integrated Area',
+                                data: shadedAreaData,
+                                backgroundColor: 'rgba(16, 185, 129, 0.25)', // emerald-500 translucency
+                                borderColor: 'rgba(16, 185, 129, 0.6)',
+                                borderWidth: 1,
+                                pointRadius: 0,
+                                fill: 'origin', // Fill towards the x-axis baseline
+                                order: 2
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            x: {
+                                type: 'linear',
+                                position: 'bottom',
+                                grid: { color: '#e5e7eb' }
+                            },
+                            y: {
+                                type: 'linear',
+                                grid: { color: '#e5e7eb' }
+                            }
+                        },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: { enabled: true }
+                        }
+                    }
+                });
+
+            } catch (err) {
+                // Flag expression input anomalies gracefully
+                errorMsg.classList.remove('hidden');
+                resultValue.textContent = 'Error';
+            }
+        }
+
+        // Attach Live Event Listeners for real-time reactivity
+        fxInput.addEventListener('input', updateCalculator);
+        boundAInput.addEventListener('input', updateCalculator);
+        boundBInput.addEventListener('input', updateCalculator);
+
+        // Initial setup execution pass
+        updateCalculator();
+    </script>
+</body>
+</html>
